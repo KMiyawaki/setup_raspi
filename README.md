@@ -360,10 +360,5 @@ sudo apt install -y geany gedit gimp
 
 ## キーボード設定
 
-```shell
-sudo dpkg-reconfigure keyboard-configuration
-# Generic 105-key PC (intl.) を選択
-# Japanese を選択
-# その後はデフォルト（何も変更しない）で進みます。
-sudo reboot
-```
+GUIでFcitxの設定をしておく。
+一番上がキーボード（日本語）で2個目がMozc。
