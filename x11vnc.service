@@ -1,11 +1,13 @@
 [Unit]
 Description=x11vnc (Remote access)
-After=network-online.target
+After=display-manager.service network-online.target
+Wants=display-manager.service
 
 [Service]
 Type=simple
-ExecStart=/bin/bash -c "/usr/bin/x11vnc -auth $(ls /var/run/sddm/xauth_* 2>/dev/null || ls /var/run/lightdm/root/:0 2>/dev/null || echo guess) -display :0 -rfbauth /etc/.vncpasswd -rfbport 5900 -forever -loop -noxdamage -repeat -shared"
+ExecStart=/bin/bash -c 'AUTH=$(ls /run/sddm/xauth_* 2>/dev/null | head -n 1); [ -n "$AUTH" ] || exit 1; exec /usr/bin/x11vnc -auth "$AUTH" -display :0 -rfbauth /etc/.vncpasswd -rfbport 5900 -forever -noxdamage -repeat -shared'
 Restart=on-failure
+RestartSec=2
 
 [Install]
 WantedBy=graphical.target
