@@ -1,364 +1,254 @@
-# Setup Raspberry Pi
+# Setup Raspberry Pi 4 (Ubuntu 24.04 + LXQt)
 
-`Raspberry Pi 4`に`Ubuntu`をインストールして設定する手順。
+`Raspberry Pi 4` に `Ubuntu Server 24.04 LTS` と最小構成の `LXQt` をインストールして設定する手順。  
+（※旧 Ubuntu 20.04 + LXDE 版は Git タグ `pi4-ubuntu20.04` を参照）
 
-## Ubuntu と LXDE のインストール
+## 1. OS の書き込みと初回起動
 
-[https://cdimage.ubuntu.com/releases/20.04/release/](Preinstalled server image Raspberry Pi Generic (64-bit ARM) preinstalled server image)をダウンロードする。
-`Raspberry Pi Imager`](https://www.raspberrypi.com/software/)で`Custom image`を選択して`SD`カードに書き込む。
-初期パスワード変更が必要なので準備しておく。
+1. [`Raspberry Pi Imager`](https://www.raspberrypi.com/software/) で `Ubuntu Server 24.04.x LTS (64-bit)` を選択する。
+2. 「OS カスタマイズ設定」で以下を事前設定して SD カードに書き込む（有線 LAN・モニター不要で初回から Wi-Fi 接続可能）。
+   - ホスト名（例: `raspi4`）
+   - ユーザー名（`pi` など）とパスワード
+   - Wi-Fi の SSID / パスワード / 国（`JP`）
+   - SSH の有効化
+3. Pi 4 に挿入して起動し、1〜2 分待ってから `ssh <ユーザー名>@<ホスト名>.local` で接続する。
 
-有線`LAN`に接続し、起動後に以下を実行する。
+## 2. システム更新と最小構成 LXQt・V3D ツールのインストール
+
+不要な常駐サービスや GNOME 依存アプリを省き、RAM 4GB 環境でも軽量に動作する最小構成を導入する。
 
 ```shell
-# もしもユーザをpiに変えたいなら
-sudo adduser pi
-sudo usermod -aG sudo pi
-# 再起動してログインしなおす。
-sudo apt update
-sudo apt upgrade
+sudo apt update && sudo apt upgrade -y
 sudo apt autoremove -y
-sudo apt install net-tools emacs git
-sudo apt install -y lxde
-# 途中でディスプレイマネージャを効かれた場合は lightdm を選択する。
+sudo apt install -y net-tools emacs git
+sudo apt install -y lxqt
+# lxqtのインストールで失敗する場合は
+# sudo apt install -y aptitude
+# sudo aptitude install lxqt
+# 最初の質問には n を選択し、次にダウングレードの提案があるので受け入れる。
+
+sudo usermod -aG video,render $USER
 sudo reboot
-# ログイン時に`LXDE`を選択すること。
-# 初回起動時にクリップボードアプリの history 保存について聞かれるので No にする。
+# ログイン画面（sddm）の左下メニューで「LXQt Desktop」を選択してログインすること。
 ```
 
-ターミナルの色を変える。
-
-![2025-02-18%20084812.png](./images/2025-02-18%20084812.png)
-
-`/usr/share/lxde/wallpapers`から壁紙を選ぶ。
-
-## 日本語化
+## 不要アプリの削除
 
 ```shell
-sudo apt install -y language-pack-ja-base language-pack-ja fcitx-mozc
-sudo localectl set-locale LANG=ja_JP.UTF-8 LANGUAGE="ja_JP:ja"
+sudo apt-get purge -y \
+  libreoffice-core \
+  libreoffice-common \
+  qlipper \
+  screengrab \
+  transmission-qt \
+  smplayer \
+  audacious \
+  2048-qt \
+  noblenote \
+  lxqt-powermanagement \
+  xscreensaver \
+  xscreensaver-data || true
+
+sudo apt-get autoremove -y
+sudo apt-get clean
+
+# 1. USBシリアル干渉を防ぐため ModemManager はパッケージごと削除
+sudo apt-get purge -y modemmanager || true
+sudo apt-get autoremove -y
+
+# 2. Bluetooth や印刷サービス（入っている場合）はサービス停止・無効化
+sudo systemctl disable --now bluetooth cups cups-browsed 2>/dev/null || true
+
+# 1. snapd・自動更新・cloud-init の完全削除
+sudo apt-get purge -y \
+  snapd \
+  unattended-upgrades \
+  cloud-init || true
+
+# 2. 不要ライブラリ・キャッシュの削除と snapd 再導入ブロック
+sudo apt-get autoremove -y
+sudo apt-get clean
+sudo apt-mark hold snapd
+
+# 3. snap 残存ディレクトリの完全消去
+sudo rm -rf ~/snap /snap /var/snap /var/lib/snapd
+
+# 4. 軽量ブラウザ falkon のインストール
+sudo apt-get update && sudo apt-get install -y falkon
 ```
 
-「設定」「言語サポート」から日本語化設定を行う。
-
-## 自動ログイン設定
+## SwapとVNC
 
 ```shell
-sudo emacs /etc/lightdm/lightdm.conf.d/50-myconfig.conf -nw
+cd
+git clone https://github.com/KMiyawaki/setup_raspi.git
+cd setup_raspi
+./install_x11vnc.sh 
+./make_swap.sh 
 ```
 
-以下を書き込む。ユーザ名が`pi`である前提。
+## 5. 自動ログイン設定（SDDM）
+
+ログイン画面をスキップして直接 LXQt を立ち上げる。ユーザ名が `pi` の場合の例。
 
 ```shell
-[SeatDefaults]
-autologin-user=pi
-autologin-user-timeout=0
-user-session=LXDE
+# SDDM 自動ログイン（ユーザー名 pi）
+sudo mkdir -p /etc/sddm.conf.d/
+sudo tee /etc/sddm.conf.d/autologin.conf << 'EOF'
+[Autologin]
+User=pi
+Session=lxqt
+EOF
+
+# 起動・終了タイムアウトを 10 秒へ短縮
+sudo sed -i 's/^#DefaultTimeoutStartSec=.*/DefaultTimeoutStartSec=10s/' /etc/systemd/system.conf
+sudo sed -i 's/^#DefaultTimeoutStopSec=.*/DefaultTimeoutStopSec=10s/' /etc/systemd/system.conf
 ```
 
-## シャットダウン時の Stop job is running 防止
+## 3. NetworkManager の有効化
+
+システムトレイ（`nm-tray`）で Wi-Fi を検索・切り替えられるようにするため、Netplan の管理を `NetworkManager` へ引き継ぐ。
+
+```shell
+sudo emacs /etc/netplan/50-cloud-init.yaml -nw
+```
+
+`network:` 直下に `renderer: NetworkManager` を追記する。
+
+```yaml
+network:
+  version: 2
+  renderer: NetworkManager
+```
+
+設定を反映する。
+
+```shell
+sudo netplan apply
+```
+
+## 4. 日本語化と入力メソッド
+
+```shell
+sudo apt install -y language-pack-ja-base language-pack-ja fcitx5-mozc
+sudo update-locale LANG=ja_JP.UTF-8
+```
+
+GUI 起動後、設定メニューの「Fcitx 5 設定」からキーボード（日本語）と Mozc を登録する。
+
+## 6. シャットダウン時の Stop job is running 防止
+
+電源断時に ROS 2 ノード等の終了待ち（90秒）が発生しないよう、タイムアウトを 10 秒に短縮する。
 
 ```shell
 sudo cp /etc/systemd/system.conf /etc/systemd/system.conf.org
 sudo emacs /etc/systemd/system.conf -nw
 ```
 
-以下を設定する。
+以下を設定する（設定値の後ろに `# コメント` を書かないこと）。
 
-```shell
+```ini
 DefaultTimeoutStartSec=10s
 DefaultTimeoutStopSec=10s
-# DefaultTimeoutStopSec=10s # コメント のように設定値の後ろにコメントをつけてはいけない。
 ```
 
-参考：[A stop job is running for session c1 of user...? What is this and how to avoid it?](https://www.reddit.com/r/archlinux/comments/5xnynk/a_stop_job_is_running_for_session_c1_of_user_what/)
-
-## スワップ
+## 8. シリアルポート（UART）・オーバークロック設定
 
 ```shell
-./make_swap.sh
+sudo cp /boot/firmware/config.txt /boot/firmware/config.txt.bak
+sudo cp /boot/firmware/cmdline.txt /boot/firmware/cmdline.txt.bak
+
+sudo tee -a /boot/firmware/config.txt << 'EOF'
+
+# Robotics custom settings (UART2/5 & 2000MHz OC)
+dtoverlay=uart2
+dtoverlay=uart5
+over_voltage=6
+arm_freq=2000
+gpu_freq=700
+EOF
+
+# sudo sed -i 's/$/ video=HDMI-A-1:1024x600M@60D video=HDMI-A-2:1024x600M@60D/' /boot/firmware/cmdline.txt
+sudo reboot
 ```
 
-## VNC
-
-```shell
-./install_vnc.sh
-```
-
-## モニター、カメラ、シリアルポート、音声用設定
-
-`config.txt`を編集する。
+Ubuntu 24.04 では `usercfg.txt` ではなく `/boot/firmware/config.txt` を直接編集する。
 
 ```shell
 cd /boot/firmware/
 sudo cp config.txt config.txt.org
 sudo emacs config.txt -nw
-# 以下の2行を最下段の[all]に貼り付けて保存する。
-[all]
-
-# The following settings are "defaults" expected to be overridden by the
-# included configuration. The only reason they are included is, again, to
-# support old firmwares which don't understand the "include" command.
-start_x=1
-gpu_mem=128
 ```
 
-`usercfg.txt`を編集する。
+ファイル最下部の `[all]` セクションに以下を追記する。
 
-```shell
-cd /boot/firmware/
-sudo cp usercfg.txt usercfg.txt.org
-sudo emacs usercfg.txt -nw
-# 以下の通り。
-# Place "config.txt" changes (dtparam, dtoverlay, disable_overscan, etc.) in
-# this file. Please refer to the README file for a description of the various
-# configuration files on the boot partition.
+```ini
+[all]
+# V3D ハードウェア描画
+dtoverlay=vc4-kms-v3d
+max_framebuffers=2
 
+# シリアルポート（LiDAR / モータドライバ用）
 dtoverlay=uart2
 dtoverlay=uart5
-dtoverlay=vc4-fkms-v3d
-# dtoverlay=vc4-kms-v3d # この設定では音声出力できない。
-disable_overscan=1
 
-# over clock
+# オーバークロック（要アクティブ冷却）
 over_voltage=6
 arm_freq=2000
 gpu_freq=700
-
-[HDMI:0]
-hdmi_drive=2
-hdmi_force_hotplug=1
-hdmi_group=2
-hdmi_mode=87
-hdmi_cvt 1024 600 60 6 0 0 0
-
-[HDMI:1]
-hdmi_force_hotplug=1
-hdmi_drive=2
-hdmi_group=2
-hdmi_mode=87
-hdmi_cvt 1024 600 60 6 0 0 0
 ```
 
-現在のところ`HDMI-0`、`HDMI-1`を同じ解像度にしている。  
-もしも`HDMI-1`に解像度を指定しない、あるいは`HDMI-0`異なる解像度を指定すると、`HDMI-1`にモニターが接続されていなくてもその解像度が`HDMI-0`（ロボットの場合はタッチパネル）に適用されてしまう。
+## 9. モニター解像度（1024x600 固定・強制出力）
 
-現在のタッチパネルは`1024x600`だが、それ以上の解像度が適用された場合、デスクトップ画面全体がモニタに入りきらないためアイコンが画面外に出てしまう。
-
-一方、`[HDMI:1] hdmi_force_hotplug=1`を指定しなかった場合、電源投入後にモニターを`HDMI-1`に接続しても検出はできない。
-
-## デュアルモニタ
-
-一度別モニタを`HDMI-1`に接続し、タスクバーを作成する。
-その後、`:~/.config/lxpanel/LXDE/panels/left`などというファイルが生成されているはずなので、そこに以下をペーストする。
-これは最初から存在しているタスクバーの設定（`panel`というファイル）をほぼコピーしたものである。
-
-違いは`monitor=1`の部分と`Plugin { type=tray`がないことである。
-`Plugin { type=tray`はネットワーク設定などのアプレットが入っているが、これは複数モニタがあっても一つにしか表示できないようである。
-
-```txt
-Global {
-  monitor=1
-  edge=bottom
-  align=left
-  margin=0
-  widthtype=percent
-  width=100
-  height=26
-  transparent=0
-  tintcolor=#000000
-  alpha=0
-  setdocktype=1
-  setpartialstrut=1
-  autohide=0
-  heightwhenhidden=0
-  usefontcolor=1
-  fontcolor=#ffffff
-  background=1
-  backgroundfile=/usr/share/lxpanel/images/background.png
-}
-Plugin {
-  type=space
-  Config {
-    Size=2
-  }
-}
-Plugin {
-  type=menu
-  Config {
-    image=/usr/share/lxde/images/lxde-icon.png
-    system {
-    }
-    separator {
-    }
-    item {
-      command=run
-    }
-    separator {
-    }
-    item {
-      image=gnome-logout
-      command=logout
-    }
-  }
-}
-Plugin {
-  type=launchbar
-  Config {
-    Button {
-      id=pcmanfm.desktop
-    }
-    Button {
-      id=lxde-x-www-browser.desktop
-    }
-    Button {
-      id=lxterminal.desktop
-    }
-    Button {
-      id=oit_stop_all.desktop
-    }
-    Button {
-      id=oit_save_map.desktop
-    }
-    Button {
-      id=oit_capture.desktop
-    }
-  }
-}
-Plugin {
-  type=space
-  Config {
-    Size=4
-  }
-}
-Plugin {
-  type=wincmd
-  Config {
-    Button1=iconify
-    Button2=shade
-  }
-}
-Plugin {
-  type=space
-  Config {
-    Size=4
-  }
-}
-Plugin {
-  type=pager
-  Config {
-  }
-}
-Plugin {
-  type=space
-  Config {
-    Size=4
-  }
-}
-Plugin {
-  type=taskbar
-  expand=1
-  Config {
-    tooltips=1
-    IconsOnly=0
-    AcceptSkipPager=1
-    ShowIconified=1
-    ShowMapped=1
-    ShowAllDesks=0
-    UseMouseWheel=1
-    UseUrgencyHint=1
-    FlatButton=0
-    MaxTaskWidth=150
-    spacing=1
-  }
-}
-Plugin {
-  type=cpu
-  Config {
-  }
-}
-Plugin {
-  type=volume
-  Config {
-    VolumeMuteKey=XF86AudioMute
-    VolumeDownKey=XF86AudioLowerVolume
-    VolumeUpKey=XF86AudioRaiseVolume
-  }
-}
-Plugin {
-  type=dclock
-  Config {
-    ClockFmt=%R
-    TooltipFmt=%A %x
-    BoldFont=0
-    IconOnly=0
-    CenterText=0
-  }
-}
-Plugin {
-  type=launchbar
-  Config {
-    Button {
-      id=lxde-screenlock.desktop
-    }
-    Button {
-      id=lxde-logout.desktop
-    }
-  }
-}
-```
-
-
-`HDMI-2`をプライマリとして使うコマンド。
+Ubuntu 24.04 の KMS ドライバ（`vc4-kms-v3d`）では `config.txt` の `hdmi_cvt` や `hdmi_force_hotplug` が効かないため、`/boot/firmware/cmdline.txt` で解像度と強制出力を指定する。  
+これにより、外部モニター（`HDMI-A-2`）未接続時でもタッチパネル（`HDMI-A-1`）の解像度が崩れず、起動後のホットプラグ検出も可能になる。
 
 ```shell
-xrandr --output HDMI-2 --auto --primary --left-of HDMI-1
+sudo cp /boot/firmware/cmdline.txt /boot/firmware/cmdline.txt.org
+sudo emacs /boot/firmware/cmdline.txt -nw
 ```
 
-`HDMI-1`をプライマリとして使うコマンド。
+**1行の末尾** に半角スペース区切りで以下を追記する（改行しないこと）。
 
-```shell
-xrandr --output HDMI-1 --auto --primary --left-of HDMI-2
+```text
+video=HDMI-A-1:1024x600M@60D video=HDMI-A-2:1024x600M@60D
 ```
 
-## その他の設定
-
-`PCManFM`ファイルマネージャの設定から、ショートカットダブルクリック時に選択肢を出さないように設定する。
-
-![2025-02-16%20160737.png](./images/2025-02-16%20160737.png)
-
-以下を`.bashrc`に追記して、音声が`HDMI`から出力されるようにする。
+設定完了後、再起動して反映させる。
 
 ```shell
-cd
-emacs .bashrc -nw
-# 最下段に以下を追記
-pactl set-default-sink alsa_output.platform-bcm2835_audio.stereo-fallback
-# 再起動する
-# 設定結果を確認する
+sudo reboot
+```
+
+### 動作確認（V3D 描画 & 2000MHz）
+
+```shell
+DISPLAY=:0 glxinfo -B | grep -E "Device:|Accelerated:"
+awk '{printf "設定上限: %.0f MHz\n", $1/1000}' /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq
+```
+
+- `Device: V3D 4.2` / `Accelerated: yes` であること。
+- `設定上限: 2000 MHz` であること。
+
+## 10. デュアルモニタ・パネル・ランチャー設定
+
+1. **ディスプレイ配置**: LXQt メニュー ＞「設定」＞「LXQt 設定」＞「モニターの設定」から、`HDMI-1` と `HDMI-2` の位置関係およびプライマリ画面を設定して保存する。
+2. **サブモニター用パネルの追加**: パネル上の空きスペースを右クリック ＞「パネルの設定」＞「パネルを追加」から 2 枚目（`HDMI-2` 用）のパネルを作成する。
+3. **独自ランチャーの登録**: パネルの「ウィジェット」に「クイック起動」を追加し、各種 `.desktop` ファイル（`oit_stop_all.desktop`、`oit_save_map.desktop`、`oit_capture.desktop` 等）をドラッグ＆ドロップする。
+4. **ワンクリック起動設定**: `PCManFM-Qt` ＞「編集」＞「設定」＞「動作」から、実行可能ファイルのダブルクリック時に確認ダイアログを出さない設定にする。
+
+## 11. 音声出力・軽量エディタ
+
+HDMI 音声出力の確認（Ubuntu 24.04 の KMS ドライバでは標準で HDMI 音声が利用可能）。
+
+```shell
+sudo apt install -y alsa-utils
 pactl info
-・・・
-デフォルトシンク: alsa_output.platform-bcm2835_audio.stereo-fallback # こうなっていることを確認
-デフォルトソース: alsa_output.platform-bcm2835_audio.stereo-fallback.monitor
-```
-
-次のコマンドで音声出力を確認する。
-
-```shell
-sudo apt install alsa-utils
 speaker-test -t wav -c 2
 ```
 
-他に必要なソフトをインストールする。
-- 軽量なエディタ`geany`。`Raspberry pi4`で`VS Code`を動かすのは重過ぎる。
-- メモ帳代わりの`gedit`。
-- 画像処理アプリの`gimp`。
+軽量開発エディタ（`VS Code` は Pi 4 では重いため `geany` を使用）。
 
 ```shell
-sudo apt install -y geany gedit gimp
+sudo apt install -y geany
 ```
-
-## キーボード設定
-
-GUIでFcitxの設定をしておく。
-一番上がキーボード（日本語）で2個目がMozc。
