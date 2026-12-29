@@ -175,29 +175,6 @@ arm_freq=2000
 gpu_freq=700
 ```
 
-## モニター解像度（1024x600 固定・強制出力）
-
-Ubuntu 24.04 の KMS ドライバ（`vc4-kms-v3d`）では `config.txt` の `hdmi_cvt` や `hdmi_force_hotplug` が効かないため、`/boot/firmware/cmdline.txt` で解像度と強制出力を指定する。
-
-これにより、外部モニター（`HDMI-A-2`）未接続時でもタッチパネル（`HDMI-A-1`）の解像度が崩れず、起動後のホットプラグ検出も可能になる。
-
-```shell
-sudo cp /boot/firmware/cmdline.txt /boot/firmware/cmdline.txt.org
-sudo emacs /boot/firmware/cmdline.txt -nw
-```
-
-**1行の末尾** に半角スペース区切りで以下を追記する（改行しないこと）。
-
-```text
-video=HDMI-A-1:1024x600M@60D video=HDMI-A-2:1024x600M@60D
-```
-
-設定完了後、再起動して反映させる。
-
-```shell
-sudo reboot
-```
-
 ### 動作確認（V3D 描画 & 2000MHz）
 
 ```shell
@@ -215,18 +192,64 @@ awk '{printf "設定上限: %.0f MHz\n", $1/1000}' /sys/devices/system/cpu/cpu0/
 3. **独自ランチャーの登録**: パネルの「ウィジェット」に「クイック起動」を追加し、各種 `.desktop` ファイル（`oit_stop_all.desktop`、`oit_save_map.desktop`、`oit_capture.desktop` 等）をドラッグ＆ドロップする。
 4. **ワンクリック起動設定**: `PCManFM-Qt` ＞「編集」＞「設定」＞「動作」から、実行可能ファイルのダブルクリック時に確認ダイアログを出さない設定にする。
 
-## 音声出力・軽量エディタ
+## 音声出力・軽量エディタ・その他
 
 HDMI 音声出力の確認（Ubuntu 24.04 の KMS ドライバでは標準で HDMI 音声が利用可能）。
 
 ```shell
-sudo apt install -y alsa-utils
-pactl info
-speaker-test -t wav -c 2
+sudo apt purge -y alsa-utils pulseaudio-utils
+wpctl status | sed -n '/^Audio/,/^$/p' | sed -n '/Sinks:/,/Sink endpoints:/p'
+# デジタルステレオ (HDMI) のIDをチェック
+# ├─ Sinks:
+# │  *   74. Built-in Audio ステレオ         [vol: 0.88]
+# │      75. Built-in Audio デジタルステレオ (HDMI) [vol: 1.00]
+# │  
+# ├─ Sink endpoints:
+wpctl set-default 75 # 上でチェックしたIDを指定する
+wpctl status | sed -n '/^Audio/,/^$/p' | sed -n '/Sinks:/,/Sink endpoints:/p'
+# デジタルステレオ (HDMI) が選択さえていればOK
+# ├─ Sinks:
+# │      74. Built-in Audio ステレオ         [vol: 0.88]
+# │  *   75. Built-in Audio デジタルステレオ (HDMI) [vol: 1.00]
+# │  
+# ├─ Sink endpoints:
+pw-play /usr/share/sounds/freedesktop/stereo/complete.oga # 音が鳴ればOK
+# OpenJTalk
+cd ~/setup_raspi
+./install_open_jtalk.sh
+# 男性の声でテスト
+echo "テストです。" | open_jtalk \
+ -x /var/lib/mecab/dic/open-jtalk/naist-jdic \
+ -m /usr/share/hts-voice/nitech-jp-atr503-m001/nitech_jp_atr503_m001.htsvoice \
+ -ow /tmp/test.wav && pw-play /tmp/test.wav
+# Meiの声でテスト
+echo "テストです。" | open_jtalk \
+ -x /var/lib/mecab/dic/open-jtalk/naist-jdic \
+ -m /usr/share/hts-voice/mei/mei_normal.htsvoice \
+ -ow /tmp/test.wav && pw-play /tmp/test.wav
 ```
 
-軽量開発エディタ（`VS Code` は Pi 4 では重いため `geany` を使用）。
+軽量開発エディタ（`VS Code` は Pi 4 では重いため `gedit` を使用）。
 
 ```shell
-sudo apt install -y geany
+sudo apt install -y gedit tree
+```
+
+## モニター解像度（1024x600 固定・強制出力）
+
+デフォルトでHDMIホットプラグが可能なため、以下は不要。参考情報。
+
+Ubuntu 24.04 の KMS ドライバ（`vc4-kms-v3d`）では `config.txt` の `hdmi_cvt` や `hdmi_force_hotplug` が効かないため、`/boot/firmware/cmdline.txt` で解像度と強制出力を指定する。
+
+これにより、外部モニター（`HDMI-A-2`）未接続時でもタッチパネル（`HDMI-A-1`）の解像度が崩れず、起動後のホットプラグ検出も可能になる。
+
+```shell
+sudo cp /boot/firmware/cmdline.txt /boot/firmware/cmdline.txt.org
+sudo emacs /boot/firmware/cmdline.txt -nw
+```
+
+設定完了後、再起動して反映させる。
+
+```shell
+sudo reboot
 ```
