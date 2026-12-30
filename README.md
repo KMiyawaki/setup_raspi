@@ -47,7 +47,8 @@ sudo apt-get purge -y \
   noblenote \
   lxqt-powermanagement \
   xscreensaver \
-  xscreensaver-data || true
+  xscreensaver-data \
+  xterm || true
 
 sudo apt-get autoremove -y
 sudo apt-get clean
